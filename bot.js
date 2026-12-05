@@ -185,7 +185,8 @@ async function executeSell(wallet, inputMint, tokenRawAmount, realInputAccount) 
     txVersion: 'V0',
     wallet: wallet.publicKey.toBase58(),
     wrapSol: false,
-    unwrapSol: true
+    unwrapSol: true,
+    inputAccount: realInputAccount
   }, { timeout: 15000 });
 
   if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
@@ -261,7 +262,6 @@ bot.command('start_smart', async (ctx) => {
       const solBal = await safeGetBalance(activeWallet.publicKey);
       const tokenBal = await safeGetTokenBalance(activeWallet.publicKey, ca);
 
-      // هاوسەنگیا ٥٥٪ کڕین و ٤٥٪ فرۆتن
       let action = 'BUY';
       if ((solBal < 0.06 * LAMPORTS_PER_SOL && tokenBal.uiAmount > 10) || (Math.random() < 0.45 && tokenBal.uiAmount > 10)) {
         action = 'SELL';
