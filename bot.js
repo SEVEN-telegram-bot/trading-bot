@@ -35,7 +35,7 @@ function switchRpc() {
 
 http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.write('Organic Market Flow Active.');
+  res.write('Raydium Direct Chart Engine Active.');
   res.end();
 }).listen(PORT, () => {
   console.log(`Daemon active on port ${PORT}`);
@@ -69,12 +69,6 @@ let isRunning24h = false;
 let loopTimeoutId = null;
 let tradeCount = 0;
 let currentWalletIndex = 0;
-
-const jupHeaders = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-  'Accept': 'application/json',
-  'Content-Type': 'application/json'
-};
 
 async function safeGetBalance(pubkey) {
   for (let attempt = 0; attempt < RPC_ENDPOINTS.length; attempt++) {
@@ -110,31 +104,39 @@ async function safeGetTokenBalance(walletPubkey, mintPubkeyStr) {
   return { rawAmount: '0', uiAmount: 0 };
 }
 
+// کڕینا ڕاستەوخۆ ل سەر Raydium API
 async function executeBuy(wallet, outputMint, solAmount) {
   const lamports = Math.floor(solAmount * LAMPORTS_PER_SOL);
-  const quoteRes = await axios.get('https://quote-api.jup.ag/v6/quote', {
+  
+  const quoteRes = await axios.get('https://transaction-v1.raydium.io/compute/swap-base-in', {
     params: {
       inputMint: SOL_MINT,
       outputMint: outputMint,
       amount: lamports,
-      slippageBps: 500
+      slippageBps: 500,
+      txVersion: 'V0'
     },
-    headers: jupHeaders,
     timeout: 15000
   });
 
-  const swapRes = await axios.post('https://quote-api.jup.ag/v6/swap', {
-    quoteResponse: quoteRes.data,
-    userPublicKey: wallet.publicKey.toBase58(),
-    wrapAndUnwrapSol: true,
-    dynamicComputeUnitLimit: true,
-    prioritizationFeeLamports: 'auto'
-  }, {
-    headers: jupHeaders,
-    timeout: 15000
-  });
+  if (!quoteRes.data || !quoteRes.data.success) {
+    throw new Error(quoteRes.data?.msg || 'Raydium Quote Error');
+  }
 
-  const swapBuf = Buffer.from(swapRes.data.swapTransaction, 'base64');
+  const swapRes = await axios.post('https://transaction-v1.raydium.io/transaction/swap-base-in', {
+    computeUnitPriceMicroLamports: '100000',
+    swapResponse: quoteRes.data,
+    txVersion: 'V0',
+    wallet: wallet.publicKey.toBase58(),
+    wrapSol: true,
+    unwrapSol: true
+  }, { timeout: 15000 });
+
+  if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
+    throw new Error(swapRes.data?.msg || 'Raydium Swap Build Error');
+  }
+
+  const swapBuf = Buffer.from(swapRes.data.data[0].transaction, 'base64');
   const tx = VersionedTransaction.deserialize(swapBuf);
   tx.sign([wallet]);
 
@@ -145,30 +147,37 @@ async function executeBuy(wallet, outputMint, solAmount) {
   });
 }
 
+// فرۆتنا ڕاستەوخۆ ل سەر Raydium API
 async function executeSell(wallet, inputMint, tokenRawAmount) {
-  const sellQuote = await axios.get('https://quote-api.jup.ag/v6/quote', {
+  const sellQuote = await axios.get('https://transaction-v1.raydium.io/compute/swap-base-in', {
     params: {
       inputMint: inputMint,
       outputMint: SOL_MINT,
       amount: tokenRawAmount,
-      slippageBps: 500
+      slippageBps: 500,
+      txVersion: 'V0'
     },
-    headers: jupHeaders,
     timeout: 15000
   });
 
-  const swapRes = await axios.post('https://quote-api.jup.ag/v6/swap', {
-    quoteResponse: sellQuote.data,
-    userPublicKey: wallet.publicKey.toBase58(),
-    wrapAndUnwrapSol: true,
-    dynamicComputeUnitLimit: true,
-    prioritizationFeeLamports: 'auto'
-  }, {
-    headers: jupHeaders,
-    timeout: 15000
-  });
+  if (!sellQuote.data || !sellQuote.data.success) {
+    throw new Error(sellQuote.data?.msg || 'Raydium Sell Quote Error');
+  }
 
-  const swapBuf = Buffer.from(swapRes.data.swapTransaction, 'base64');
+  const swapRes = await axios.post('https://transaction-v1.raydium.io/transaction/swap-base-in', {
+    computeUnitPriceMicroLamports: '100000',
+    swapResponse: sellQuote.data,
+    txVersion: 'V0',
+    wallet: wallet.publicKey.toBase58(),
+    wrapSol: true,
+    unwrapSol: true
+  }, { timeout: 15000 });
+
+  if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
+    throw new Error(swapRes.data?.msg || 'Raydium Sell Build Error');
+  }
+
+  const swapBuf = Buffer.from(swapRes.data.data[0].transaction, 'base64');
   const tx = VersionedTransaction.deserialize(swapBuf);
   tx.sign([wallet]);
 
@@ -178,14 +187,15 @@ async function executeSell(wallet, inputMint, tokenRawAmount) {
     maxRetries: 3
   });
 
+  const outAmount = sellQuote.data.data?.outputAmount || 0;
   return {
     txid,
-    solGained: (Number(sellQuote.data.outAmount) / LAMPORTS_PER_SOL).toFixed(4)
+    solGained: (Number(outAmount) / LAMPORTS_PER_SOL).toFixed(4)
   };
 }
 
 bot.start((ctx) => {
-  let msg = `⚙️ **بۆتی دروستکردنی چارتی سروشتی و سەوز**\n\nوالێتەکان: *${wallets.length}*\n• سیستەم: ٧٠٪ کڕینی بەردەوام و ورد بۆ سەوز هێشتنەوەی چارت بەبێ دروستکردنی گومان.\n• باڵانس: پاراستنی هاوسەنگی نیوە بە نیوە بەبێ خاڵیبوونەوە.\n\n`;
+  let msg = `⚙️ **بۆتی چارتی سروشتی (ڕاستەوخۆ ل سەر Raydium)**\n\nوالێتەکان: *${wallets.length}*\n• سیستەم: ٧٠٪ کڕین بۆ سەوزکردنی چارت ب شێوازێ سروشتی.\n\n`;
   wallets.forEach((w, i) => {
     msg += `${i + 1}. \`${w.publicKey.toBase58()}\`\n`;
   });
@@ -218,7 +228,7 @@ bot.command('start_smart', async (ctx) => {
   isRunning24h = true;
   tradeCount = 0;
 
-  ctx.reply(`🚀 **سیستەمی چارتی سروشتی (زۆرینەی سەوز) دەستی پێکرد!**\n\n• تایبەتمەندی: زۆربەی ئۆردەرەکان کڕینن تا چارت بە سەوزی بمێنێتەوە.\n• فرۆشتن تەنها لە کاتی پێویست و بە ڕێژەیەکی کەم بۆ پاراستنی باڵانسی SOL ئەنجام دەدرێت.\n• ماوەی نێوان ئۆردەرەکان: ١ بۆ ٣ خولەک بە شێوەی هەڕەمەکی.\n• ڕاگرتن: /stop`);
+  ctx.reply(`🚀 **سیستەمی چارتی سروشتی (ڕاستەوخۆ ل سەر Raydium) دەستی پێکرد!**\n\n• تایبەتمەندی: زۆربەی ئۆردەرەکان کڕینن تا چارت بە سەوزی بمێنێتەوە.\n• ماوەی نێوان ئۆردەرەکان: ١ بۆ ٣ خولەک بە شێوەی هەڕەمەکی.\n• ڕاگرتن: /stop`);
 
   const runLoop = async () => {
     if (!isRunning24h) return;
@@ -282,4 +292,4 @@ bot.command('stop', (ctx) => {
 });
 
 bot.launch();
-console.log('Organic Bullish Chart Engine operational.');
+console.log('Raydium Direct Chart Engine operational.');
