@@ -106,17 +106,17 @@ async function safeGetTokenBalance(walletPubkey, mintPubkeyStr) {
 
 async function executeBuy(wallet, outputMint, solAmount) {
   const lamports = Math.floor(solAmount * LAMPORTS_PER_SOL);
-  const quoteRes = await axios.get('https://api.jup.ag/swap/v1/quote', {
+  const quoteRes = await axios.get('https://lite-api.jup.ag/swap/v1/quote', {
     params: {
       inputMint: SOL_MINT,
       outputMint: outputMint,
       amount: lamports,
-      slippageBps: 200
+      slippageBps: 500
     },
     timeout: 15000
   });
 
-  const swapRes = await axios.post('https://api.jup.ag/swap/v1/swap', {
+  const swapRes = await axios.post('https://lite-api.jup.ag/swap/v1/swap', {
     quoteResponse: quoteRes.data,
     userPublicKey: wallet.publicKey.toBase58(),
     wrapAndUnwrapSol: true,
@@ -136,17 +136,17 @@ async function executeBuy(wallet, outputMint, solAmount) {
 }
 
 async function executeSell(wallet, inputMint, tokenRawAmount) {
-  const sellQuote = await axios.get('https://api.jup.ag/swap/v1/quote', {
+  const sellQuote = await axios.get('https://lite-api.jup.ag/swap/v1/quote', {
     params: {
       inputMint: inputMint,
       outputMint: SOL_MINT,
       amount: tokenRawAmount,
-      slippageBps: 250
+      slippageBps: 500
     },
     timeout: 15000
   });
 
-  const swapRes = await axios.post('https://api.jup.ag/swap/v1/swap', {
+  const swapRes = await axios.post('https://lite-api.jup.ag/swap/v1/swap', {
     quoteResponse: sellQuote.data,
     userPublicKey: wallet.publicKey.toBase58(),
     wrapAndUnwrapSol: true,
