@@ -64,6 +64,16 @@ if (wallets.length === 0) {
 }
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
+const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+
+function getAssociatedTokenAddressSync(mint, owner) {
+  const [address] = PublicKey.findProgramAddressSync(
+    [owner.toBuffer(), TOKEN_PROGRAM_ID.toBuffer(), mint.toBuffer()],
+    ASSOCIATED_TOKEN_PROGRAM_ID
+  );
+  return address;
+}
 
 let isRunning24h = false;
 let loopTimeoutId = null;
@@ -104,9 +114,10 @@ async function safeGetTokenBalance(walletPubkey, mintPubkeyStr) {
   return { rawAmount: '0', uiAmount: 0 };
 }
 
-// کڕینا ڕاستەوخۆ ل سەر Raydium API
+// کڕینا ڕاستەوخۆ ل سەر Raydium API دگەل هەژمارتنا ATA
 async function executeBuy(wallet, outputMint, solAmount) {
   const lamports = Math.floor(solAmount * LAMPORTS_PER_SOL);
+  const outputAta = getAssociatedTokenAddressSync(new PublicKey(outputMint), wallet.publicKey);
   
   const quoteRes = await axios.get('https://transaction-v1.raydium.io/compute/swap-base-in', {
     params: {
@@ -129,7 +140,8 @@ async function executeBuy(wallet, outputMint, solAmount) {
     txVersion: 'V0',
     wallet: wallet.publicKey.toBase58(),
     wrapSol: true,
-    unwrapSol: true
+    unwrapSol: false,
+    outputAccount: outputAta.toBase58()
   }, { timeout: 15000 });
 
   if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
@@ -147,8 +159,10 @@ async function executeBuy(wallet, outputMint, solAmount) {
   });
 }
 
-// فرۆتنا ڕاستەوخۆ ل سەر Raydium API
+// فرۆتنا ڕاستەوخۆ ل سەر Raydium API دگەل inputAccount
 async function executeSell(wallet, inputMint, tokenRawAmount) {
+  const inputAta = getAssociatedTokenAddressSync(new PublicKey(inputMint), wallet.publicKey);
+
   const sellQuote = await axios.get('https://transaction-v1.raydium.io/compute/swap-base-in', {
     params: {
       inputMint: inputMint,
@@ -169,8 +183,9 @@ async function executeSell(wallet, inputMint, tokenRawAmount) {
     swapResponse: sellQuote.data,
     txVersion: 'V0',
     wallet: wallet.publicKey.toBase58(),
-    wrapSol: true,
-    unwrapSol: true
+    wrapSol: false,
+    unwrapSol: true,
+    inputAccount: inputAta.toBase58()
   }, { timeout: 15000 });
 
   if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
