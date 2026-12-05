@@ -160,7 +160,7 @@ async function executeBuy(wallet, outputMint, solAmount, existingTokenAccount) {
   });
 }
 
-// فرۆتنا ڕاستەوخۆ ل سەر Raydium API دگەل چارەسەرکرنا بنبڕ یا REQ_INPUT_ACCOUT_ERROR
+// فرۆتنا ڕاستەوخۆ ل سەر Raydium API بێی inputAccount دا خۆ ب ئۆتۆماتیکی بناسینیت
 async function executeSell(wallet, inputMint, tokenRawAmount, realInputAccount) {
   if (!realInputAccount) {
     throw new Error('ئەکاونتێ تۆکنی د والێتێ دا نەهاتە دیتن');
@@ -187,8 +187,7 @@ async function executeSell(wallet, inputMint, tokenRawAmount, realInputAccount) 
     txVersion: 'V0',
     wallet: wallet.publicKey.toBase58(),
     wrapSol: false,
-    unwrapSol: true,
-    inputAccount: realInputAccount
+    unwrapSol: true
   }, { timeout: 15000 });
 
   if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
