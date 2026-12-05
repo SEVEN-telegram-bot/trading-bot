@@ -116,9 +116,9 @@ async function safeGetTokenBalance(walletPubkey, mintPubkeyStr) {
 }
 
 // کڕینا ڕاستەوخۆ ل سەر Raydium API
-async function executeBuy(wallet, outputMint, solAmount) {
+async function executeBuy(wallet, outputMint, solAmount, existingTokenAccount) {
   const lamports = Math.floor(solAmount * LAMPORTS_PER_SOL);
-  const outputAta = getAssociatedTokenAddressSync(new PublicKey(outputMint), wallet.publicKey);
+  const outputAta = existingTokenAccount || getAssociatedTokenAddressSync(new PublicKey(outputMint), wallet.publicKey).toBase58();
   
   const quoteRes = await axios.get('https://transaction-v1.raydium.io/compute/swap-base-in', {
     params: {
@@ -142,7 +142,7 @@ async function executeBuy(wallet, outputMint, solAmount) {
     wallet: wallet.publicKey.toBase58(),
     wrapSol: true,
     unwrapSol: false,
-    outputAccount: outputAta.toBase58()
+    outputAccount: outputAta
   }, { timeout: 15000 });
 
   if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
@@ -160,9 +160,11 @@ async function executeBuy(wallet, outputMint, solAmount) {
   });
 }
 
-// فرۆتنا ڕاستەوخۆ ل سەر Raydium API دگەل چارەسەرکرنا ئەکاونتێ WSOL و تۆکنی
+// فرۆتنا ڕاستەوخۆ ل سەر Raydium API دگەل چارەسەرکرنا بنبڕ یا REQ_INPUT_ACCOUT_ERROR
 async function executeSell(wallet, inputMint, tokenRawAmount, realInputAccount) {
-  const inputAta = realInputAccount || getAssociatedTokenAddressSync(new PublicKey(inputMint), wallet.publicKey).toBase58();
+  if (!realInputAccount) {
+    throw new Error('ئەکاونتێ تۆکنی د والێتێ دا نەهاتە دیتن');
+  }
 
   const sellQuote = await axios.get('https://transaction-v1.raydium.io/compute/swap-base-in', {
     params: {
@@ -186,7 +188,7 @@ async function executeSell(wallet, inputMint, tokenRawAmount, realInputAccount) 
     wallet: wallet.publicKey.toBase58(),
     wrapSol: false,
     unwrapSol: true,
-    inputAccount: inputAta
+    inputAccount: realInputAccount
   }, { timeout: 15000 });
 
   if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
@@ -211,7 +213,7 @@ async function executeSell(wallet, inputMint, tokenRawAmount, realInputAccount) 
 }
 
 bot.start((ctx) => {
-  let msg = `⚙️ **بۆتی چارتی سروشتی (ڕاستەوخۆ ل سەر Raydium)**\n\nوالێتەکان: *${wallets.length}*\n• سیستەم: ٧٠٪ کڕین بۆ سەوزکردنی چارت ب شێوازێ سروشتی.\n\n`;
+  let msg = `⚙️ **بۆتی چارتی سروشتی (ڕاستەوخۆ ل سەر Raydium)**\n\nوالێتەکان: *${wallets.length}*\n• سیستەم: ٦٥٪ کڕین و ٣٥٪ فرۆتن بۆ پاراستنا هاوسەنگی و سەوزکردنا چارت.\n\n`;
   wallets.forEach((w, i) => {
     msg += `${i + 1}. \`${w.publicKey.toBase58()}\`\n`;
   });
@@ -244,7 +246,7 @@ bot.command('start_smart', async (ctx) => {
   isRunning24h = true;
   tradeCount = 0;
 
-  ctx.reply(`🚀 **سیستەمی چارتی سروشتی (ڕاستەوخۆ ل سەر Raydium) دەستی پێکرد!**\n\n• تایبەتمەندی: زۆربەی ئۆردەرەکان کڕینن تا چارت بە سەوزی بمێنێتەوە.\n• ماوەی نێوان ئۆردەرەکان: ١ بۆ ٣ خولەک بە شێوەی هەڕەمەکی.\n• ڕاگرتن: /stop`);
+  ctx.reply(`🚀 **سیستەمی چارتی سروشتی (کڕین و فرۆتنا هاوسەنگ) دەستی پێکرد!**\n\n• تایبەتمەندی: کڕین و فرۆتن ل سەر Raydium ب شێوەیەکێ هاوسەنگ دا باڵانس نەسوتێت.\n• ماوەی نێوان ئۆردەرەکان: ١ بۆ ٣ خولەک بە شێوەی هەڕەمەکی.\n• ڕاگرتن: /stop`);
 
   const runLoop = async () => {
     if (!isRunning24h) return;
@@ -262,18 +264,18 @@ bot.command('start_smart', async (ctx) => {
       const solBal = await safeGetBalance(activeWallet.publicKey);
       const tokenBal = await safeGetTokenBalance(activeWallet.publicKey, ca);
 
+      // هاوسەنگیا ٦٥٪ کڕین و ٣٥٪ فرۆتن
       let action = 'BUY';
-      
-      if ((solBal < 0.04 * LAMPORTS_PER_SOL && tokenBal.uiAmount > 5) || (Math.random() < 0.25 && tokenBal.uiAmount > 10)) {
+      if ((solBal < 0.05 * LAMPORTS_PER_SOL && tokenBal.uiAmount > 10) || (Math.random() < 0.35 && tokenBal.uiAmount > 15)) {
         action = 'SELL';
       }
 
       if (action === 'BUY' && solBal > 0.015 * LAMPORTS_PER_SOL) {
-        const buySol = parseFloat((Math.random() * (0.018 - 0.007) + 0.007).toFixed(5));
-        const txid = await executeBuy(activeWallet, ca, buySol);
+        const buySol = parseFloat((Math.random() * (0.016 - 0.007) + 0.007).toFixed(5));
+        const txid = await executeBuy(activeWallet, ca, buySol, tokenBal.tokenAccountPubkey);
         ctx.reply(`🟢 [خولی #${currentLoop} | والێت ${activeWalletIdx + 1} (${shortAddr})]\nکڕینی سەوزکردنی چارت ئەنجامدرا (~${buySol} SOL):\nhttps://solscan.io/tx/${txid}`);
-      } else if (tokenBal.uiAmount > 2 && tokenBal.tokenAccountPubkey) {
-        const sellFraction = (Math.random() * (0.12 - 0.05) + 0.05);
+      } else if (tokenBal.uiAmount > 5 && tokenBal.tokenAccountPubkey) {
+        const sellFraction = (Math.random() * (0.18 - 0.08) + 0.08);
         const sellRaw = Math.floor(Number(tokenBal.rawAmount) * sellFraction).toString();
         const res = await executeSell(activeWallet, ca, sellRaw, tokenBal.tokenAccountPubkey);
         ctx.reply(`🔴 [خولی #${currentLoop} | والێت ${activeWalletIdx + 1} (${shortAddr})]\nفرۆشتنی باڵانس ئەنجامدرا (+${res.solGained} SOL گەڕایەوە):\nhttps://solscan.io/tx/${res.txid}`);
