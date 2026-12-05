@@ -112,29 +112,23 @@ async function safeGetTokenBalance(walletPubkey, mintPubkeyStr) {
 
 async function executeBuy(wallet, outputMint, solAmount) {
   const lamports = Math.floor(solAmount * LAMPORTS_PER_SOL);
-  const quoteRes = await axios.get('https://lite-api.jup.ag/swap/v1/quote', {
+  const quoteRes = await axios.get('https://quote-api.jup.ag/v6/quote', {
     params: {
       inputMint: SOL_MINT,
       outputMint: outputMint,
       amount: lamports,
-      slippageBps: 500,
-      restrictIntermediateTokens: true
+      slippageBps: 500
     },
     headers: jupHeaders,
     timeout: 15000
   });
 
-  const swapRes = await axios.post('https://lite-api.jup.ag/swap/v1/swap', {
+  const swapRes = await axios.post('https://quote-api.jup.ag/v6/swap', {
     quoteResponse: quoteRes.data,
     userPublicKey: wallet.publicKey.toBase58(),
     wrapAndUnwrapSol: true,
     dynamicComputeUnitLimit: true,
-    prioritizationFeeLamports: {
-      priorityLevelWithMaxLamports: {
-        maxLamports: 1000000,
-        priorityLevel: "high"
-      }
-    }
+    prioritizationFeeLamports: 'auto'
   }, {
     headers: jupHeaders,
     timeout: 15000
@@ -152,29 +146,23 @@ async function executeBuy(wallet, outputMint, solAmount) {
 }
 
 async function executeSell(wallet, inputMint, tokenRawAmount) {
-  const sellQuote = await axios.get('https://lite-api.jup.ag/swap/v1/quote', {
+  const sellQuote = await axios.get('https://quote-api.jup.ag/v6/quote', {
     params: {
       inputMint: inputMint,
       outputMint: SOL_MINT,
       amount: tokenRawAmount,
-      slippageBps: 500,
-      restrictIntermediateTokens: true
+      slippageBps: 500
     },
     headers: jupHeaders,
     timeout: 15000
   });
 
-  const swapRes = await axios.post('https://lite-api.jup.ag/swap/v1/swap', {
+  const swapRes = await axios.post('https://quote-api.jup.ag/v6/swap', {
     quoteResponse: sellQuote.data,
     userPublicKey: wallet.publicKey.toBase58(),
     wrapAndUnwrapSol: true,
     dynamicComputeUnitLimit: true,
-    prioritizationFeeLamports: {
-      priorityLevelWithMaxLamports: {
-        maxLamports: 1000000,
-        priorityLevel: "high"
-      }
-    }
+    prioritizationFeeLamports: 'auto'
   }, {
     headers: jupHeaders,
     timeout: 15000
