@@ -70,6 +70,12 @@ let loopTimeoutId = null;
 let tradeCount = 0;
 let currentWalletIndex = 0;
 
+const jupHeaders = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  'Accept': 'application/json',
+  'Content-Type': 'application/json'
+};
+
 async function safeGetBalance(pubkey) {
   for (let attempt = 0; attempt < RPC_ENDPOINTS.length; attempt++) {
     try {
@@ -111,8 +117,10 @@ async function executeBuy(wallet, outputMint, solAmount) {
       inputMint: SOL_MINT,
       outputMint: outputMint,
       amount: lamports,
-      slippageBps: 500
+      slippageBps: 500,
+      restrictIntermediateTokens: true
     },
+    headers: jupHeaders,
     timeout: 15000
   });
 
@@ -121,8 +129,16 @@ async function executeBuy(wallet, outputMint, solAmount) {
     userPublicKey: wallet.publicKey.toBase58(),
     wrapAndUnwrapSol: true,
     dynamicComputeUnitLimit: true,
-    prioritizationFeeLamports: 'auto'
-  }, { timeout: 15000 });
+    prioritizationFeeLamports: {
+      priorityLevelWithMaxLamports: {
+        maxLamports: 1000000,
+        priorityLevel: "high"
+      }
+    }
+  }, {
+    headers: jupHeaders,
+    timeout: 15000
+  });
 
   const swapBuf = Buffer.from(swapRes.data.swapTransaction, 'base64');
   const tx = VersionedTransaction.deserialize(swapBuf);
@@ -141,8 +157,10 @@ async function executeSell(wallet, inputMint, tokenRawAmount) {
       inputMint: inputMint,
       outputMint: SOL_MINT,
       amount: tokenRawAmount,
-      slippageBps: 500
+      slippageBps: 500,
+      restrictIntermediateTokens: true
     },
+    headers: jupHeaders,
     timeout: 15000
   });
 
@@ -151,8 +169,16 @@ async function executeSell(wallet, inputMint, tokenRawAmount) {
     userPublicKey: wallet.publicKey.toBase58(),
     wrapAndUnwrapSol: true,
     dynamicComputeUnitLimit: true,
-    prioritizationFeeLamports: 'auto'
-  }, { timeout: 15000 });
+    prioritizationFeeLamports: {
+      priorityLevelWithMaxLamports: {
+        maxLamports: 1000000,
+        priorityLevel: "high"
+      }
+    }
+  }, {
+    headers: jupHeaders,
+    timeout: 15000
+  });
 
   const swapBuf = Buffer.from(swapRes.data.swapTransaction, 'base64');
   const tx = VersionedTransaction.deserialize(swapBuf);
@@ -222,21 +248,17 @@ bot.command('start_smart', async (ctx) => {
       const solBal = await safeGetBalance(activeWallet.publicKey);
       const tokenBal = await safeGetTokenBalance(activeWallet.publicKey, ca);
 
-      // بەستنی بڕیار لەسەر ٧٠٪ کڕین و تەنها ٣٠٪ فرۆشتن لە کاتی پێویست
       let action = 'BUY';
       
-      // تەنها کاتێک دەفڕۆشێت ئەگەر SOL کەمی کردبێت (خوار 0.04 SOL) یان بە ئەگەری کەم (٢٥٪) بۆ ئەوەی چارتەکە فەیک دەرنەکەوێت
       if ((solBal < 0.04 * LAMPORTS_PER_SOL && tokenBal.uiAmount > 5) || (Math.random() < 0.25 && tokenBal.uiAmount > 10)) {
         action = 'SELL';
       }
 
       if (action === 'BUY' && solBal > 0.015 * LAMPORTS_PER_SOL) {
-        // بڕی کڕینی ورد و هەڕەمەکی بۆ ئەوەی وەکو کڕیاری ڕاستەقینە دەربکەوێت
         const buySol = parseFloat((Math.random() * (0.018 - 0.007) + 0.007).toFixed(5));
         const txid = await executeBuy(activeWallet, ca, buySol);
         ctx.reply(`🟢 [خولی #${currentLoop} | والێت ${activeWalletIdx + 1} (${shortAddr})]\nکڕینی سەوزکردنی چارت ئەنجامدرا (~${buySol} SOL):\nhttps://solscan.io/tx/${txid}`);
       } else if (tokenBal.uiAmount > 2) {
-        // فرۆشتنی تەنها بڕێکی زۆر بچووک (٥٪ بۆ ١٢٪) لە تۆکنەکان تا باڵانسی چارت تێکنەچێت
         const sellFraction = (Math.random() * (0.12 - 0.05) + 0.05);
         const sellRaw = Math.floor(Number(tokenBal.rawAmount) * sellFraction).toString();
         const res = await executeSell(activeWallet, ca, sellRaw);
@@ -244,12 +266,12 @@ bot.command('start_smart', async (ctx) => {
       }
 
     } catch (err) {
-      console.error(err);
-      ctx.reply(`⚠️ ئاگاداری لە خولی #${currentLoop}: ${err.message || 'هەڵە لە تۆڕ'}`);
+      const detail = err.response && err.response.data ? JSON.stringify(err.response.data) : err.message;
+      console.error(detail);
+      ctx.reply(`⚠️ ئاگاداری لە خولی #${currentLoop}: ${detail}`);
     }
 
     if (isRunning24h) {
-      // کاتی هەڕەمەکی لە نێوان ٧٥ بۆ ١٩٠ چرکە بۆ سروشتی دەرکەوتنی ترانزاکشنەکان
       const nextDelay = Math.floor(Math.random() * (190000 - 75000)) + 75000;
       const mins = (nextDelay / 60000).toFixed(1);
       ctx.reply(`⏳ جووڵەی داهاتوو (#${currentLoop + 1}) دوای ${mins} خولەک ئەنجام دەدرێت.`);
