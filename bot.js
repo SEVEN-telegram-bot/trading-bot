@@ -100,21 +100,22 @@ async function safeGetTokenBalance(walletPubkey, mintPubkeyStr) {
       const response = await conn.getParsedTokenAccountsByOwner(walletPubkey, {
         mint: new PublicKey(mintPubkeyStr)
       });
-      if (response.value.length === 0) return { rawAmount: '0', uiAmount: 0 };
+      if (response.value.length === 0) return { rawAmount: '0', uiAmount: 0, tokenAccountPubkey: null };
       const tokenAccount = response.value[0].account.data.parsed.info.tokenAmount;
       return {
         rawAmount: tokenAccount.amount,
-        uiAmount: tokenAccount.uiAmount || 0
+        uiAmount: tokenAccount.uiAmount || 0,
+        tokenAccountPubkey: response.value[0].pubkey.toBase58()
       };
     } catch (err) {
       switchRpc();
       await new Promise(r => setTimeout(r, 1000));
     }
   }
-  return { rawAmount: '0', uiAmount: 0 };
+  return { rawAmount: '0', uiAmount: 0, tokenAccountPubkey: null };
 }
 
-// کڕینا ڕاستەوخۆ ل سەر Raydium API دگەل هەژمارتنا ATA
+// کڕینا ڕاستەوخۆ ل سەر Raydium API
 async function executeBuy(wallet, outputMint, solAmount) {
   const lamports = Math.floor(solAmount * LAMPORTS_PER_SOL);
   const outputAta = getAssociatedTokenAddressSync(new PublicKey(outputMint), wallet.publicKey);
@@ -159,9 +160,9 @@ async function executeBuy(wallet, outputMint, solAmount) {
   });
 }
 
-// فرۆتنا ڕاستەوخۆ ل سەر Raydium API دگەل inputAccount
-async function executeSell(wallet, inputMint, tokenRawAmount) {
-  const inputAta = getAssociatedTokenAddressSync(new PublicKey(inputMint), wallet.publicKey);
+// فرۆتنا ڕاستەوخۆ ل سەر Raydium API دگەل ئەدرەسێ ڕاستەقینە یێ ئەکاونتی
+async function executeSell(wallet, inputMint, tokenRawAmount, realInputAccount) {
+  const inputAta = realInputAccount || getAssociatedTokenAddressSync(new PublicKey(inputMint), wallet.publicKey).toBase58();
 
   const sellQuote = await axios.get('https://transaction-v1.raydium.io/compute/swap-base-in', {
     params: {
@@ -185,7 +186,7 @@ async function executeSell(wallet, inputMint, tokenRawAmount) {
     wallet: wallet.publicKey.toBase58(),
     wrapSol: false,
     unwrapSol: true,
-    inputAccount: inputAta.toBase58()
+    inputAccount: inputAta
   }, { timeout: 15000 });
 
   if (!swapRes.data || !swapRes.data.success || !swapRes.data.data?.length) {
@@ -274,7 +275,7 @@ bot.command('start_smart', async (ctx) => {
       } else if (tokenBal.uiAmount > 2) {
         const sellFraction = (Math.random() * (0.12 - 0.05) + 0.05);
         const sellRaw = Math.floor(Number(tokenBal.rawAmount) * sellFraction).toString();
-        const res = await executeSell(activeWallet, ca, sellRaw);
+        const res = await executeSell(activeWallet, ca, sellRaw, tokenBal.tokenAccountPubkey);
         ctx.reply(`🔴 [خولی #${currentLoop} | والێت ${activeWalletIdx + 1} (${shortAddr})]\nفرۆشتنی باڵانس ئەنجامدرا (+${res.solGained} SOL گەڕایەوە):\nhttps://solscan.io/tx/${res.txid}`);
       }
 
